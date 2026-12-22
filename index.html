@@ -223,12 +223,18 @@ function scopeRounds(){for(let k of ['choice','fill'])tr[k]=(fullScope?tr.fullRo
 if(!tr.focusChoiceV2){tr.focusChoiceArchive=tr.focusRounds.choice;tr.focusRounds.choice={history:[]};tr.focusChoiceV2=true}
 if(!tr.textbookObjectiveV3){tr.textbookObjectiveArchive={choice:tr.focusRounds.choice,fill:tr.focusRounds.fill};tr.focusRounds={choice:{history:[]},fill:{history:[]}};tr.textbookObjectiveV3=true}
 scopeRounds();
-const roundBank=k=>scopeBank().filter(q=>q.type===roundNames[k]);
+// High-yield fill pool based on clear definitions, categories and processes. Keep full pool intact.
+const PRIORITY_FILL_ROWS=[2,3,4,6,7,8,9,10,11,17,18,20,21,23,24,25,28,38,39,40,41,42,44,45,46,50,51,52,54,56,58,59,64,65,66,68,69,70,71,72,73];
+const PRIORITY_FILLS=PRIORITY_FILL_ROWS.map(n=>TEXTBOOK_FILLS[n-1]);
+let fillAll=tr.fillAll===true;
+const roundBank=k=>k==='fill'&&!fullScope&&!fillAll?PRIORITY_FILLS:scopeBank().filter(q=>q.type===roundNames[k]);
+function setFillAll(v){fillAll=v;tr.fillAll=v;save();renderTraining('fill')}
 const byId=id=>Q.find(q=>q.id===id)||REVISED_CHOICES.find(q=>q.id===id)||TEXTBOOK_FILLS.find(q=>q.id===id)||TERM_BANK.find(q=>q.id===id);
 function shuffle(items){let a=items.slice();for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function roundState(k){return tr[k].active}
 function roundResults(s){const rs=Object.values(s.results||{}),n=rs.length,good=rs.filter(x=>x.good).length;return {n,good,bad:n-good,pct:n?Math.round(good/n*100):0}}
 function startRound(k,mode='full'){let d=tr[k],prev=d.active;let ids=mode==='retry'?(prev?.ids.filter(id=>prev.results[id]&&!prev.results[id].good)||[]):roundBank(k).map(q=>q.id);if(!ids.length)return;
+ if(k==='fill'&&mode==='full'&&!fullScope&&!fillAll){let unseen=shuffle(ids.filter(id=>!store.records[id])),weak=shuffle(ids.filter(id=>store.records[id]&&store.records[id].status!=='good')),known=shuffle(ids.filter(id=>store.records[id]?.status==='good'));ids=[...unseen,...weak,...known].slice(0,10)}
  if(prev&&!prev.completed&&Object.keys(prev.results).length&&!confirm('当前轮尚未完成，确定开启新轮？本次已有记录仍保存在总进度。'))return;
  let fullNo=d.history.filter(h=>h.mode==='full').length+1;d.active={mode,no:mode==='full'?fullNo:d.history.length+1,ids:shuffle(ids),i:0,results:{},draft:{},options:{},hint:{},started:Date.now(),completed:false};
  if(k==='choice')for(let id of ids)d.active.options[id]=shuffle([0,1,2,3]);save();renderTraining(k)
@@ -243,7 +249,8 @@ function roundOverride(){let s=roundState('fill'),id=s.ids[s.i],r=s.results[id];
 function roundReview(k){let s=roundState(k);s.review=true;let wrong=s.ids.findIndex(id=>!s.results[id]?.good);s.i=Math.max(0,wrong);save();renderTraining(k)}
 function roundHistory(k){let h=tr[k].history;if(!h.length)return '<div class="muted">尚无完成的轮次。</div>';return '<div class="history-list">'+h.slice().reverse().map((r,j)=>'<div class="history-row"><div><b>'+ (r.mode==='full'?'全量第 '+r.no+' 轮':'错题强化')+'</b><small>'+new Date(r.finished).toLocaleDateString('zh-CN')+' · '+r.total+'题</small></div><div class="history-bar"><i style="width:'+r.pct+'%"></i></div><b>'+r.good+'/'+r.total+'　'+r.pct+'%</b></div>').join('')+'</div>'}
 function renderTraining(k){const d=tr[k],s=d.active,n=roundBank(k).length,isChoice=k==='choice';let title=isChoice?'选择题 · 多轮刷题':'填空题 · 强化记忆',desc=isChoice?'每轮打乱题目和选项。精编版使用同类易混概念，先理解考点再提速；原版可从首页切换。':'先闭卷输入关键词，回车跳下一空，最后一空回车提交；不会时可以打开首字提示，最后专刷错题。';
- let html='<div class="training-head"><div><span class="pill">'+n+' 道原题</span><h1>'+title+'</h1><p class="muted">'+desc+'</p></div><button onclick="go(\'plan\')">返回复习计划</button></div><div class="panel round-toolbar"><div><b>全量训练</b><p class="muted">'+(isChoice?'目标：第一轮理解 · 第二轮90% · 第三轮95%':'目标：不用提示写全每个空格')+'</p></div><button class="primary" onclick="startRound(\''+k+'\')">'+(s?'开始新一轮':'开始第一轮')+'</button>'+(s&&Object.values(s.results).some(r=>!r.good)?'<button onclick="startRound(\''+k+'\',\'retry\')">本轮错题重练</button>':'')+'</div>';
+ let html='<div class="training-head"><div><span class="pill">'+n+' 道练习题</span><h1>'+title+'</h1><p class="muted">'+desc+'</p></div><button onclick="go(\'plan\')">返回复习计划</button></div><div class="panel round-toolbar"><div><b>'+(isChoice||fullScope||fillAll?'全量训练':'重点填空训练')+'</b><p class="muted">'+(isChoice?'目标：第一轮理解 · 第二轮90% · 第三轮95%':'目标：不用提示写全每个空格')+'</p></div><button class="primary" onclick="startRound(\''+k+'\')">'+(s?'开始新一轮':'开始第一轮')+'</button>'+(s&&Object.values(s.results).some(r=>!r.good)?'<button onclick="startRound(\''+k+'\',\'retry\')">本轮错题重练</button>':'')+'</div>';
+ if(k==='fill'&&!fullScope)html+='<div class="panel"><div class="between"><div><b>练习范围</b><p class="muted">重点池 '+PRIORITY_FILLS.length+' 道，每轮只练10题，优先未练和错题。完整模式保留全部；已有轮次不丢失。</p></div><div class="actions"><button '+(!fillAll?'class="primary"':'')+' onclick="setFillAll(false)">重点 · 每轮10题</button><button '+(fillAll?'class="primary"':'')+' onclick="setFillAll(true)">完整 '+TEXTBOOK_FILLS.length+' 题</button></div></div></div>';
  if(s){let r=roundResults(s),q=byId(s.ids[s.i]),a=s.results[q.id]?.ans||s.draft[q.id]||{},result=s.results[q.id],done=s.completed;html+='<div class="cards round-stats">'+[['本轮进度',r.n+'/'+s.ids.length],['正确',r.good],['错题',r.bad],['本轮正确率',r.pct+'%']].map(([l,v])=>'<div class="card"><small>'+l+'</small><b>'+v+'</b></div>').join('')+'</div><div class="progress"><i style="width:'+r.n/s.ids.length*100+'%"></i></div>';
  if(done)html+='<div class="panel round-complete"><h2>本轮已完成 · '+r.pct+'%</h2><p>答对 '+r.good+' / '+s.ids.length+' 题。'+(r.bad?'下一步：针对错题反复练习，直到闭卷答对。':'本轮全部正确，可以继续全量训练或切换下一题型。')+'</p><div class="actions"><button '+(!r.bad?'data-enter-default':'')+' onclick="startRound(\''+k+'\')">下一轮全量</button>'+(r.bad?'<button class="primary" data-enter-default onclick="startRound(\''+k+'\',\'retry\')">专刷 '+r.bad+' 道错题</button>':'')+'<button onclick="roundReview(\''+k+'\')">查看本轮作答</button></div></div>';
  if(!done||s.review){html+='<div class="panel question"><div class="between"><span class="pill">'+(s.mode==='full'?'第 '+s.no+' 轮':'错题强化')+' · '+(s.i+1)+' / '+s.ids.length+'</span><span class="source">第'+q.chapter+'章 · '+esc(q.source)+'</span></div><h2>'+esc(q.prompt)+'</h2>';
@@ -270,10 +277,10 @@ function templateToggle(k){if(k==='hint')templateHint=!templateHint;else templat
 function templateRate(g){tr.apps[templateId]=g;record(byId(templateId),g==='good');save();renderTemplates()}
 function renderTemplates(){let ids=Object.keys(TEMPLATES).filter(id=>scopeQ(byId(id)));if(!ids.includes(templateId))templateId=ids[0];let q=byId(templateId),a=TEMPLATES[templateId],app=APPS[templateId],done=ids.filter(id=>tr.apps[id]==='good').length;
  $('content').innerHTML='<div class="training-head"><div><span class="pill">'+ids.length+' 道教材应用题</span><h1>应用题 · 模板训练</h1><p class="muted">先独立画图或列步骤，卡住再看框架；最后核对完整解析。</p></div></div><div class="panel"><div class="between"><b>掌握 '+done+'/'+ids.length+'</b><span class="muted">优先练 UML 与测试方法</span></div><div class="progress"><i style="width:'+done/ids.length*100+'%"></i></div><div class="template-grid">'+ids.map(id=>'<button onclick="templateGo(\''+id+'\')" class="'+(templateId===id?'selected':'')+' '+(tr.apps[id]==='good'?'good':'')+'"><small>'+id+'</small><b>'+esc(TEMPLATES[id][0])+'</b></button>').join('')+'</div></div><div class="panel question"><div class="between"><span class="pill">'+q.id+' · '+esc(a[0])+'</span><span class="pill '+(tr.apps[q.id]==='bad'?'warn':'')+'">'+(tr.apps[q.id]==='good'?'已掌握':tr.apps[q.id]==='bad'?'待强化':'未训练')+'</span></div><h2>'+esc(q.prompt)+'</h2><textarea placeholder="写出解题步骤或在纸上独立画图，再翻看模板。" oninput="templateDraft[templateId]=this.value">'+esc(templateDraft[q.id]||'')+'</textarea><div class="actions"><button onclick="templateToggle(\'hint\')">'+(templateHint?'隐藏模板':'查看通用解题模板')+'</button><button class="primary" onclick="templateToggle(\'answer\')">'+(templateShow?'隐藏完整解析':'核对采分点与图示')+'</button></div>'+(templateHint?'<div class="answer"><small>答题口诀</small><div class="mnemonic-phrase">'+esc(a[1])+'</div><p>'+esc(a[2])+'</p><div class="template-outline">'+esc(a[3])+'</div></div>':'')+(templateShow?answerHTML(q,{},true)+'<div class="actions"><button onclick="templateRate(\'bad\')">还需要练</button><button class="primary" onclick="templateRate(\'good\')">独立完成，已掌握</button></div>':'')+'<div class="pager"><button '+(ids.indexOf(q.id)===0?'disabled':'')+' onclick="templateGo(\''+(ids[ids.indexOf(q.id)-1]||q.id)+'\')">上一题</button>'+originalLink(q.id)+'<button '+(ids.indexOf(q.id)===ids.length-1?'disabled':'')+' onclick="templateGo(\''+(ids[ids.indexOf(q.id)+1]||q.id)+'\')">下一题</button></div></div>'}
-const NEWPLAN=[['08:00–10:00','教材小结与重点术语','先理解再挖空，第1、5章仅小结','recall'],['10:00–11:00','填空原文强化','目标：10题20空，准确书写术语','fill'],['11:00–12:00','名词解释带背','记定义、核心特征和作用','terms'],['12:00–13:00','午餐休息','适当放松',''],['13:00–15:00','指定问答原题','按题号背采分点，不背范围外题','originals'],['15:00–16:30','指定应用题','按原题数据手绘、核对步骤','templates'],['16:30–17:00','模拟卷与错题','10题20空，闭卷检验','exam']];
+const NEWPLAN=[['08:00–10:00','教材小结与重点术语','先背核心考点，第5章低优先，完整小结选读','recall'],['10:00–11:00','填空原文强化','目标：10题20空，准确书写术语','fill'],['11:00–12:00','名词解释带背','记定义、核心特征和作用','terms'],['12:00–13:00','午餐休息','适当放松',''],['13:00–15:00','指定问答原题','按题号背采分点，不背范围外题','originals'],['15:00–16:30','指定应用题','按原题数据手绘、核对步骤','templates'],['16:30–17:00','模拟卷与错题','10题20空，闭卷检验','exam']];
 tr.finalPlan??={};
 function toggleNewTask(i,v){tr.finalPlan[i]=v;save();renderNewPlan()}
-function renderNewPlan(){let s=stats(),n=NEWPLAN.filter((_,i)=>tr.finalPlan[i]).length;let modes=[['fill','填空强化','74 道教材挖空','按原文关键词记忆'],['terms','名词解释带背',TERM_BANK.length+' 个候选术语','先学定义，再遮住复述'],['originals','指定课后原题',FINAL_ORIGINALS.length+' / '+FINAL_IDS.size+' 道已收录','按老师公布题号复习'],['templates','应用题模板',FINAL_ORIGINALS.filter(q=>q.type==='应用题').length+' 道已收录','保留原题数据、参考图与步骤']];
+function renderNewPlan(){let s=stats(),n=NEWPLAN.filter((_,i)=>tr.finalPlan[i]).length;let modes=[['fill','填空强化','每轮10题 · 41题重点池','按原文关键词记忆'],['terms','名词解释带背',TERM_BANK.length+' 个候选术语','先学定义，再遮住复述'],['originals','指定课后原题',FINAL_ORIGINALS.length+' / '+FINAL_IDS.size+' 道已收录','按老师公布题号复习'],['templates','应用题模板',FINAL_ORIGINALS.filter(q=>q.type==='应用题').length+' 道已收录','保留原题数据、参考图与步骤']];
 $('content').innerHTML=`<div class="hero"><div class="sub">12月30日 · 上午考试</div><h1>软件工程 · 最终范围冲刺</h1><p>不考选择题 · 10题20空 · 名词解释 · 问答题 · 应用题</p><div class="actions"><button onclick="go('recall')">开始小结带背</button><button onclick="go('originals')">指定原题清单</button></div></div><div class="cards">${[['当前范围',scopeBank().length],['已练习',s.done],['已掌握',s.good],['待复习错题',s.bad]].map(([a,b])=>'<div class="card"><small>'+a+'</small><b>'+b+'</b></div>').join('')}</div><div class="panel"><div class="between"><div><h2>${fullScope?'原版资料（含不考内容）':priorityScope?'老师最终确定范围':'范围备选（增加第7、11章非重点原题）'}</h2><p>第1、5章仅小结；第3、8、12章不考；第6章1–4问答、17应用。第7、11章其余原题放入备选。</p><p class="hintline">第489—490页照片已逐题核对：第13章15道原题全部齐全，旧题号已纠正。名词解释为教材定义候选，不是公布的具体考题。</p></div><div class="actions"><button onclick="priorityToggle()">${priorityScope?'查看第7、11章备选':'返回最终重点'}</button><button onclick="scopeToggle()">${fullScope?'返回最新范围':'查看完整归档419题'}</button></div></div></div><div class="panel recall-entry"><div><h2>先学小结，再挖空</h2><p>教材小结掌握 ${recallTotal()}/${recallLessons.length} 条。第一、五章从这里开始。</p></div><button class="primary" onclick="go('recall')">开始带背</button></div><h2 class="section">四项考试专项</h2><div class="mode-grid">${modes.map(([id,title,qty,desc])=>'<button class="mode-card" onclick="go(&quot;'+id+'&quot;)"><h2>'+title+'</h2><p>'+qty+'</p><span class="mode-link">'+desc+'</span></button>').join('')}</div><div class="panel"><h2>今日冲刺任务 · ${n}/${NEWPLAN.length} 完成</h2>${NEWPLAN.map(([t,title,d,id],i)=>'<div class="task '+(tr.finalPlan[i]?'done':'')+'"><input type="checkbox" '+(tr.finalPlan[i]?'checked':'')+' aria-label="完成任务" onchange="toggleNewTask('+i+',this.checked)"><time>'+t+'</time><div class="taskname"><b>'+title+'</b><p>'+d+'</p></div>'+(id?'<button onclick="go(&quot;'+id+'&quot;)">进入</button>':'<span></span>')+'</div>').join('')}</div><div class="panel"><h2>模拟考试</h2><p>10道填空、共20空；名词解释、问答、应用题练习卷。主观题分值为模拟设定。</p><button class="primary" onclick="go('exam')">生成模拟卷</button></div>`}
 </script><script>// Narrative mnemonics are original learning aids, not textbook text or test answers.
 const STORY_MEMORY={
@@ -495,4 +502,87 @@ document.addEventListener('keydown',e=>{
  const missing=inputs.find(el=>!el.value.trim());if(missing){missing.focus();return}
  if(recall)recallCheck();else if(round)roundSubmit('fill');else check();
 },true);
+</script><script>// First-round priority selection: based on supplied summaries, not a prediction of exact exam items.
+// [chapter, source summary items, question, answer terms (synonyms separated by /), optional type]
+const CORE_RECALL=[
+[1,[6],'软件由哪三个要素组成？','程序/程序代码|数据|文档'],
+[1,[8],'软件有哪些主要特点？','产品逻辑性/逻辑性|系统复杂性/复杂性|生产方式特殊性/特殊性|需求易变性/易变性|缺陷隐蔽性/隐蔽性'],
+[1,[9],'软件通常分为哪三类？','应用软件|系统软件|支撑软件'],
+[1,[4],'如何分析程序质量？','人工代码审查/代码审查|自动化分析/自动分析|程序测试'],
+[1,[3],'保证程序质量有哪些常用手段？','编码风格|程序设计方法/设计方法|软件重用/软件复用|结对编程'],
+[1,[2,11],'程序质量分为哪两类？','内部质量|外部质量'],
+[2,[2],'软件危机的三个主要表现是什么？','成本高/高成本|效率低/低效率|质量难以保证/质量难保/质量低'],
+[2,[3],'软件工程强调哪三种工程化特征？','系统化|规范化|可量化/量化'],
+[2,[4],'软件工程的三要素是什么？','过程|方法学/方法|工具'],
+[2,[5],'软件工程有哪些基本原则？','抽象和建模/抽象建模|模块化|软件重用/软件复用|信息隐蔽/信息隐藏|关注点分离|分治|双向追踪/双向跟踪|工具辅助'],
+[4,[2],'软件需求分为哪三类？','功能需求|质量需求|开发约束需求/开发约束'],
+[4,[3],'软件需求具有哪些特点？','隐式性|隐晦性|易变性|多源性|领域知识相关性|价值不均性'],
+[4,[4],'高质量的软件需求有哪些要求？','有价值/价值性|正确性|一致性|完整性|无二义性/无歧义性|可行性|可验证性'],
+[4,[6],'软件需求工程的四个要素是什么？','过程|策略|方法学/方法|工具'],
+[4,[7],'需求工程依次包括哪四个基本活动？','获取软件需求/需求获取/获取|分析软件需求/需求分析/分析|文档化软件需求/需求文档化/文档化|验证软件需求/需求验证/验证','ordered'],
+[4,[8],'需求分析常用的两种方法学是什么？','结构化需求分析方法学/结构化方法/结构化|面向对象的需求分析方法学/面向对象需求分析/面向对象方法/面向对象'],
+[5,[1,3],'获取软件需求有哪些常用方法？（第5章仅一道填空，先记这组）','面谈/访谈|问卷调查/问卷|业务分析|现场考察/实地考察|群体贡献|头脑风暴|软件原型/原型'],
+[6,[1,2],'软件需求分析的主要任务是什么？','细化软件需求/细化需求|建立软件需求模型/软件需求建模/需求建模|撰写软件需求规格说明书/编写需求规格说明书/需求规格说明书'],
+[6,[3],'需求分析常用哪些UML图？','用例图|交互图|状态图'],
+[6,[4,11,12,13],'需求分析的主要工作有哪些？','确定优先级/优先级|建立软件需求模型/建模|文档化软件需求/需求文档化/文档化|确认和验证软件需求/确认和验证/确认验证'],
+[7,[1,2],'软件设计是连接哪两个开发阶段的桥梁？','需求分析|编码实现/编码'],
+[7,[5],'软件设计主要包括哪三类设计？','体系结构设计/架构设计|用户界面设计/界面设计|详细设计'],
+[7,[6],'模块化设计追求哪两项质量特性？','高内聚度/高内聚|低耦合度/低耦合'],
+[7,[6],'除了模块化，软件设计还有哪些原则？','信息隐藏/信息隐蔽|软件重用/软件复用|抽象和逐步求精/抽象与逐步求精|多视点与关注点分离/关注点分离|可追踪性|权衡抉择/权衡'],
+[7,[8,9],'结构化软件设计将数据流图转换为什么图？','软件模块图/模块图/模块结构图'],
+[7,[10],'面向对象设计有哪些基本原则？','单一职责原则/单一职责|开闭原则/开闭|里氏替换原则/里氏替换|接口隔离原则/接口隔离|依赖倒置原则/依赖倒置|最少知识原则/最少知识/迪米特法则'],
+[9,[3],'图形化用户界面的元素分为哪四类？','静态元素|动态元素|用户输入元素/输入元素|用户命令元素/命令元素'],
+[9,[4],'表示界面元素、界面跳转关系分别使用哪种UML图？','类图|顺序图/时序图','ordered'],
+[9,[5,9],'用户界面设计以谁为中心？','用户'],
+[10,[3],'软件详细设计包含哪四项工作？','用例设计|类设计|数据设计|子系统/构件设计/子系统设计'],
+[10,[5],'详细设计常采用哪四种UML图？','类图|活动图|交互图|状态图'],
+[10,[7],'对一类共性软件开发问题及其解决方法的抽象表示称为什么？','软件设计模式/设计模式'],
+[10,[9],'在用例设计中，需要把分析类转换为什么？','设计类'],
+[10,[11],'数据设计主要解决哪些问题？','永久存储的数据/确定需要永久存储的数据/存什么|存储和组织方式/怎么存/存储方式|数据操作/怎么操作'],
+[11,[2,3],'软件实现包括哪四项工作？','编码|测试|调试|部署'],
+[13,[1,3],'软件测试的主要目的是发现什么？','缺陷和错误/缺陷/错误/软件缺陷'],
+[13,[4],'软件测试用例的四个基本要素是什么？','输入条件|前置条件|测试步骤|预期输出/预期结果'],
+[13,[8],'软件测试的四个阶段依次是什么？','单元测试|集成测试|确认测试|系统测试','ordered'],
+[13,[9,10],'单元测试通常使用哪种测试技术？','白盒测试技术/白盒测试/白盒'],
+[13,[11],'白盒测试典型方法是什么？','基本路径测试/基本路径法/基本路径'],
+[13,[12],'黑盒测试常用的两种技术是什么？','等价分类法/等价类划分法/等价类划分/等价类|边界取值法/边界值分析法/边界值分析/边界值'],
+[13,[6],'辅助模块测试所编写的两类代码是什么？','测试驱动程序/驱动程序/驱动模块|桩模块/桩程序/桩'],
+[13,[16,17],'软件测试的主要工作依次是什么？','制订测试计划/制定测试计划/测试计划|设计测试用例/测试用例设计|开展软件测试/执行测试/实施测试|撰写测试报告/编写测试报告/测试报告','ordered']
+];
+// Slash is an alias separator; the fourth detailed-design category includes a literal slash.
+const coreLessons=CORE_RECALL.map(([ch,nums,prompt,raw,type],i)=>{
+ let terms=raw.split('|').map(x=>x.split('/'));if(ch===10&&nums[0]===3)terms[3]=['子系统/构件设计','子系统设计','构件设计','子系统与构件设计'];
+ const src=allRecallLessons.filter(l=>l.ch===ch&&nums.includes(l.no));
+ return{id:'core-'+ch+'-'+nums[0]+'-'+i,ch,no:nums[0],nums,prompt,terms,keys:terms.map(a=>a[0]),ordered:type==='ordered',src,hint:src.map(l=>l.hint).join('；')};
+});
+let coreMode=tr.recallMode!=='all';
+const originalScopeRecall=scopeRecall,originalRenderRecall=renderRecall,originalRecallCheck=recallCheck,originalRecallHidden=recallHidden;
+function applyRecallScope(){recallLessons=(coreMode?coreLessons:allRecallLessons).filter(l=>summaryCh(l.ch));recallChapters=[...new Set(recallLessons.map(l=>l.ch))];if(!recallChapters.includes(recallChapter)){recallChapter=recallChapters[0];recallIndex=0}}
+scopeRecall=function(){originalScopeRecall();applyRecallScope()};
+applyRecallScope();
+if(!tr.coreRecallV1){tr.coreRecallV1=true;tr.recallOriginalPosition={chapter:recallChapter,index:recallIndex};recallIndex=0;recallChapter=1;save()}
+function setRecallMode(mode){coreMode=mode==='core';tr.recallMode=mode;applyRecallScope();recallIndex=0;recallPhase='learn';recallReset();recallSave();renderRecall()}
+function coreCount(l){return l.ordered?l.terms.length:recallPhase==='easy'?Math.min(2,l.terms.length):Math.min(3,l.terms.length)}
+recallHidden=function(l){return coreMode?Array.from({length:coreCount(l)},(_,i)=>i):originalRecallHidden(l)};
+function coreMatch(answer,terms){return terms.some(t=>norm(answer)===norm(t))}
+recallCheck=function(reveal=false){
+ if(!coreMode)return originalRecallCheck(reveal);
+ let l=recallLesson(),hidden=recallHidden(l);if(!reveal&&hidden.some(i=>!String(recallDraft[i]||'').trim())){document.querySelectorAll('.inline-cloze input')[hidden.findIndex(i=>!String(recallDraft[i]||'').trim())]?.focus();return}
+ let used=new Set(),fields={};hidden.forEach(i=>{let j=l.ordered?(coreMatch(recallDraft[i],l.terms[i])?i:-1):l.terms.findIndex((a,j)=>!used.has(j)&&coreMatch(recallDraft[i],a));fields[i]=j>=0;if(j>=0)used.add(j)});
+ let good=!reveal&&hidden.every(i=>fields[i]);recallFeedback={fields,good,reveal,total:hidden.length,correct:hidden.filter(i=>fields[i]).length};let s=tr.recall[l.id]??={stage:0,tries:0};s.tries++;if(good){s.stage=Math.max(s.stage,recallPhase==='hard'?2:1);s.last=Date.now();s.review=false}else s.review=true;recallSave();renderRecall()
+};
+function coreAccept(){let l=recallLesson();if(!recallFeedback||recallFeedback.reveal)return;let s=tr.recall[l.id]??={stage:0,tries:0};s.stage=Math.max(s.stage,recallPhase==='hard'?2:1);s.review=false;recallFeedback.good=true;recallSave();renderRecall()}
+function coreSkipMaster(){let l=recallLesson();let s=tr.recall[l.id]??={stage:0,tries:0};s.stage=2;s.review=false;recallSave();recallNext()}
+function recallModeBar(){return '<div class="panel"><div class="between"><div><b>复习强度</b><p class="muted">优先背明确的定义、分类、原则和流程。了解性内容（大模型/GPT、发展趋势等）不强制挖空。</p></div><div class="actions"><button '+(coreMode?'class="primary"':'')+' onclick="setRecallMode(\'core\')">第一轮精简 · '+coreLessons.length+' 组</button><button '+(!coreMode?'class="primary"':'')+' onclick="setRecallMode(\'all\')">完整小结 · 选学</button></div></div></div>'}
+renderRecall=function(){
+ if(!coreMode){originalRenderRecall();$('content').innerHTML=recallModeBar()+$('content').innerHTML;focusRecallKeyboard();return}
+ let l=recallLesson(),list=recallList(),stage=recallProgress(l),isLearn=recallPhase==='learn',feedback=recallFeedback,count=coreCount(l),total=recallTotal(),done=list.filter(x=>recallProgress(x)>=2).length;
+ let h='<div class="training-head"><div><span class="pill">第一轮 · 高价值考点</span><h1>小结精简带背</h1><p class="muted">不逐字背整段；先学会考点，再用短题回忆。并列知识点不要求顺序，流程题按顺序。此处为优先级建议，并非老师保证只考这些。</p></div></div>'+recallModeBar()+'<div class="panel"><div class="between"><b>首轮通过 '+total+' / '+recallLessons.length+' 组</b><button onclick="recallResume()">继续未通过</button></div><div class="progress"><i style="width:'+total/recallLessons.length*100+'%"></i></div><div class="toolbar recall-chapters"><select onchange="recallSelect(this.value)">'+recallChapters.map(c=>'<option value="'+c+'" '+(c===recallChapter?'selected':'')+'>第'+c+'章 · '+esc(C[c])+'</option>').join('')+'</select><span class="pill">本章 '+done+'/'+list.length+'</span></div><div class="recall-nav">'+list.map((p,i)=>'<button onclick="recallSelect('+recallChapter+','+i+')" class="'+(i===recallIndex?'current':'')+' '+(recallProgress(p)>=2?'good':recallProgress(p)===1?'mid':'')+'" title="'+esc(p.prompt)+'">'+(i+1)+'</button>').join('')+'</div></div><div class="panel study-lesson"><div class="between"><span class="pill">第'+recallChapter+'章 · '+(recallIndex+1)+'/'+list.length+' 组</span><span class="source">教材小结 '+l.nums.map(n=>String(n).padStart(2,'0')).join('、')+'</span></div><h2>'+esc(l.prompt)+'</h2>';
+ if(isLearn){h+=storyChapterHTML({...l,no:recallIndex===0?1:l.no})+storyCueHTML(l)+'<div class="study-explain"><b>本考点完整采分点</b><div class="key-tags">'+l.keys.map(k=>'<span>'+esc(k)+'</span>').join('')+'</div></div><p>'+esc(l.hint)+'</p><details><summary>对照教材原文（选读）</summary>'+l.src.map(s=>'<p>'+esc(s.text)+'</p>').join('')+'</details><div class="actions"><button class="primary" data-enter-default onclick="recallContinue()">学会了，开始回忆</button><button onclick="coreSkipMaster()">已经会了，直接下一组</button><button onclick="recallNext()">暂时跳过</button></div>'}
+ else{h+='<p class="muted">'+(l.ordered?'依次填写 '+count+' 项。':count===l.terms.length?'写出全部 '+count+' 项，顺序不限。':'任选 '+count+' 项作答（共 '+l.terms.length+' 项），顺序不限，不可重复。')+' 回车跳空，最后一空提交。</p><div class="study-text">'+Array.from({length:count},(_,i)=>'<label class="inline-cloze '+(feedback?feedback.fields[i]?'cloze-ok':'cloze-bad':'')+'"><span>'+(i+1)+'</span><input aria-label="第'+(i+1)+'空" value="'+esc(recallDraft[i]||'')+'" '+(feedback?'disabled':'')+' placeholder="填写关键词" style="width:180px" oninput="recallDraft['+i+']=this.value"></label>').join(' ')+'</div>';
+ if(!feedback)h+='<div class="actions"><button class="primary" onclick="recallCheck()">提交核对</button><button onclick="recallHint()">提示</button><button onclick="recallLearn()">回去学习</button><button onclick="recallCheck(true)">查看答案</button></div>'+(recallShowHint?'<p class="hintline">首字提示：'+l.keys.map(k=>esc(k[0])+'…').join('　')+'</p>':'');
+ else h+='<div class="answer '+(feedback.good?'':'wrong')+'"><b>'+(feedback.good?'通过！':'答对 '+feedback.correct+'/'+feedback.total+' 项')+'</b><p>完整答案：'+l.keys.map(esc).join('、')+'</p><p class="muted">考试若问“全部”，需答全；这里首轮只抽练部分关键词。</p></div><div class="actions">'+(feedback.good?'<button class="primary" data-enter-default onclick="'+(recallPhase==='easy'&&count<Math.min(3,l.terms.length)?'recallStart(\'hard\')':'coreSkipMaster()')+'">'+(recallPhase==='easy'&&count<Math.min(3,l.terms.length)?'深入学习 · 多回忆一项':'深入学习下一组')+'</button><button onclick="recallRestart()">再来一次</button>':'<button class="primary" data-enter-default onclick="recallRestart()">再来一次</button>'+(!feedback.reveal?'<button onclick="coreAccept()">表达等价，自行确认</button>':''))+'<button onclick="recallLearn()">返回学习</button></div>';
+ }
+ h+='<div class="pager"><button '+(recallIndex===0?'disabled':'')+' onclick="recallMove(-1)">上一组</button><button onclick="recallNext()">下一组</button></div></div><div class="panel"><p>小结只练核心术语，老师指定的课后原题仍须复习。第5章其他小结点可到完整模式选读。</p><div class="actions"><button onclick="practiceChapter('+recallChapter+')">练本章指定原题</button><button onclick="go(\'summary\')">阅读完整小结</button></div></div>';$('content').innerHTML=h;focusRecallKeyboard()
+};
 </script><script>render();</script></body></html>
